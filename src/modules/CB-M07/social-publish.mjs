@@ -144,7 +144,7 @@ export async function startTiktokPublish({
   const response = await fetchImpl(TT_PUBLISH_INIT_URL, {
     method: 'POST',
     headers: {
-authorization: <redacted>
+      authorization: "Bearer " + accessToken,
       'content-type': 'application/json; charset=UTF-8',
       accept: 'application/json',
     },
@@ -180,7 +180,7 @@ export async function readTiktokPublish({ fetchImpl = globalThis.fetch, accessTo
   const response = await fetchImpl(TT_PUBLISH_STATUS_URL, {
     method: 'POST',
     headers: {
-authorization: <redacted>
+      authorization: "Bearer " + accessToken,
       'content-type': 'application/json; charset=UTF-8',
       accept: 'application/json',
     },
@@ -208,7 +208,7 @@ export async function publishXPost({ fetchImpl = globalThis.fetch, accessToken, 
   const response = await fetchImpl(X_TWEETS_URL, {
     method: 'POST',
     headers: {
-authorization: <redacted>
+      authorization: "Bearer " + accessToken,
       'content-type': 'application/json; charset=UTF-8',
       accept: 'application/json',
     },

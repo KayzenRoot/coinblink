@@ -10,6 +10,7 @@ import { aiProviderFromSettings } from "../../modules/CB-M08/provider-config.mjs
 import { runtimeBinding, runtimeEnv } from "../../lib/runtime-env";
 import { sameToken } from "../../modules/CB-M08/token-compare.mjs";
 import { socialTick } from "../../modules/CB-M07/social-queue.mjs";
+import { sendXNow } from "../../modules/CB-M07/social-publish.mjs";
 
 export const prerender = false;
 
@@ -48,7 +49,16 @@ export const POST: APIRoute = async ({ request }) => {
     origin: runtimeEnv("PUBLIC_SITE_ORIGIN") ?? new URL(request.url).origin,
     dryRun,
   });
-  return reply(200, { status: "ok", result, social });
+  // X posts send automatically: the row planned above for a fresh article goes
+  // out on this same tick, and a transient failure retries on the next tick.
+  // A dry run plans nothing, so it sends nothing either.
+  const x = dryRun
+    ? { network: "x", status: "dry_run", sent: 0, failed: 0, skipped: 0 }
+    : await sendXNow({
+      db, secret, env, nowMs: Date.now(),
+      origin: runtimeEnv("PUBLIC_SITE_ORIGIN") ?? new URL(request.url).origin,
+    });
+  return reply(200, { status: "ok", result, social, x });
 };
 
 export const ALL: APIRoute = () => reply(405, { status: "method_not_allowed" });

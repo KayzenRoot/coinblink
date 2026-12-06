@@ -2,7 +2,8 @@
 //
 // The raw access and refresh tokens are encrypted inside this request and never
 // logged or rendered. The one-use state digest binds the callback to an
-// owner-initiated start. Publishing remains disabled.
+// owner-initiated start. Publishing is automatic for X: a connected account
+// posts the planned call when an article is published (see social-publish.mjs).
 import type { APIRoute } from "astro";
 import {
   escapeHtml, exchangeCode, fetchViewer, readCallback,
@@ -78,8 +79,8 @@ export const GET: APIRoute = async ({ cookies, url }) => {
     const display = viewer.name === "" ? "" : " (" + escapeHtml(viewer.name) + ")";
     return page(200, "X connected",
       "<p>Authenticated as <strong>@" + escapeHtml(viewer.username) + "</strong>" + display + ".</p>"
-      + "<p>The access and refresh tokens are stored encrypted. Publishing is disabled: "
-      + "connecting the account does not post anything.</p>");
+      + "<p>The access and refresh tokens are stored encrypted. X posts send automatically "
+      + "when an article is published, up to the daily quota in Settings.</p>");
   } catch {
     return page(502, "Connection failed",
       "<p>X did not complete the token exchange. No token was stored.</p>");

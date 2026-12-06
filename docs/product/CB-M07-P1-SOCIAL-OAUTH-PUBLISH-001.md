@@ -1,12 +1,17 @@
-# CB-M07-P1-SOCIAL-OAUTH-PUBLISH-001 · Instagram and TikTok connection and send
+# CB-M07-P1-SOCIAL-OAUTH-PUBLISH-001 · Instagram, TikTok and X connection and send
 
-Status: implemented. The two developer apps do not exist yet, so both flows
-fail closed with `503` until `META_APP_ID`/`META_APP_SECRET` and
-`TIKTOK_CLIENT_KEY`/`TIKTOK_CLIENT_SECRET` are configured. Issue #467.
+Status: implemented. The three developer apps do not exist yet, so the
+Instagram and TikTok flows fail closed with `503` until `META_APP_ID`/
+`META_APP_SECRET` and `TIKTOK_CLIENT_KEY`/`TIKTOK_CLIENT_SECRET` are
+configured, and the X flow fails closed until `X_CLIENT_ID`/`X_CLIENT_SECRET`
+are configured. Issue #467. X posts send automatically when an article is
+published, up to the daily quota `M07_X_PER_DAY`; the X account handle is not
+documented anywhere yet and is pending confirmation by the owner (WO-DEV-01
+fase 2).
 
 ## Routes
 
-All four are owner-only: without a valid owner session the start answers `404`
+All six are owner-only: without a valid owner session the start answers `404`
 like any other admin route.
 
 - `GET /api/oauth/instagram/start` — reads `META_APP_ID`, writes a one-use state
@@ -27,11 +32,19 @@ like any other admin route.
   `https://open.tiktokapis.com/v2/oauth/token/`, reads
   `/v2/user/info/?fields=open_id,username,display_name` and stores the access and
   refresh tokens under the TikTok `open_id`.
+- `GET /api/oauth/x/start` — same state machinery, redirects to
+  `https://twitter.com/i/oauth2/authorize` with
+  `tweet.read,tweet.write,users.read,offline.access`.
+- `GET /api/oauth/x/callback` — exchanges the code at
+  `https://api.x.com/2/oauth2/token`, reads
+  `/2/users/me?user.fields=username,name` and stores the access and refresh
+  tokens under the X user id.
 
 The redirect URI is derived from the request origin plus the callback path:
 
 - `https://coinblink-production.kayzendev.workers.dev/api/oauth/instagram/callback`
 - `https://coinblink-production.kayzendev.workers.dev/api/oauth/tiktok/callback`
+- `https://coinblink-production.kayzendev.workers.dev/api/oauth/x/callback`
 
 ## Sending the plan
 
@@ -51,21 +64,38 @@ today, capped by the daily quota and by the `sent` count already recorded.
   `grant_type=refresh_token`, resealed with the same vault and used for the
   publish; without refresh credentials the network answers `expired` and calls
   nothing.
+- X: `POST /2/tweets` with `{text}`. The post text is written in English by
+  the AI at plan time (`buildXPost` in `src/modules/CB-M07/social-queue.mjs`):
+  at most 280 code points, always ending with
+  `Read the full story: <article link>`. It is sent automatically when the
+  article is published — the auto-publish tick calls `sendXNow`, which runs
+  `sendDay` restricted to `['x']` — up to the daily quota `M07_X_PER_DAY`
+  (suggested 3, cap 20/day; the X free plan allows 1,500 posts/month). A
+  still-`planned` X row is also picked up by the owner-triggered send above.
+  The access token lives 2 hours, so an expiring token is refreshed with
+  `grant_type=refresh_token`, resealed with the same vault and used for the
+  post; without refresh credentials the network answers `expired` and calls
+  nothing. A rate-limit or server failure (429/5xx, or a network error) is
+  recorded as `x:retry:<status>:<slug>` and retried on the next tick; a
+  permanent failure (other 4xx, e.g. 403 duplicate) is recorded as
+  `x:error:<status>:<slug>` and is not retried the same day.
 - Each network is isolated: a failure in one never stops the other.
 - A row moves to `sent` only on a real success. Failures keep the row `planned`
   and write the reason in `detail`; a terminal detail is not retried the same
   day. An in-flight TikTok publish (`tiktok:publish:<id>`) is resumed by
-  polling the status instead of starting a second upload.
+  polling the status instead of starting a second upload. A sent X row records
+  `x:tweet:<tweet id>` in `detail`.
 - Without a stored account the network answers `not_configured` and no external
   call is made, so the queue stays a dry-run.
 
 ## Credentials
 
-`META_APP_ID`, `META_APP_SECRET`, `TIKTOK_CLIENT_KEY` and
-`TIKTOK_CLIENT_SECRET` are read with `getSetting`, so a value pasted in
-`/admin/settings` (group Social) wins and the Worker environment is the
-fallback. Values are never rendered back; the panel shows whether each one is
-configured.
+`META_APP_ID`, `META_APP_SECRET`, `TIKTOK_CLIENT_KEY`,
+`TIKTOK_CLIENT_SECRET`, `X_CLIENT_ID` and `X_CLIENT_SECRET` are read with
+`getSetting`, so a value pasted in `/admin/settings` (group Social) wins and
+the Worker environment is the fallback. Values are never rendered back; the
+panel shows whether each one is configured. `M07_X_PER_DAY` (group Social,
+0–20, suggested 3) caps how many X posts go out per day.
 
 ## Security
 
@@ -82,8 +112,21 @@ configured.
   normalization, short→long exchange, Page/account discovery, route guards.
 - `test/modules/CB-M07/tiktok-oauth.test.mjs` — consent URL, confidential-client
   form exchange, profile fallback, route guards.
-- `test/modules/CB-M07/social-publish.test.mjs` — media defaults, both publishes,
-  `not_configured`/`no_media` without an account or media, quota, failure
-  isolation and bounded details.
-- `e2e/m07-social-oauth.spec.mjs` — all four routes exist and answer `503` while
-  the apps are absent.
+- `test/modules/CB-M07/x-oauth.test.mjs` — PKCE, consent URL, code exchange,
+  refresh exchange (`grant_type=refresh_token`), viewer, route guards, and the
+  callback copy ("send automatically").
+- `test/modules/CB-M07/social-queue.test.mjs` — daily quotas including X,
+  `buildXPost` (280 code points, CTA + link, truncation), `planDay` for X,
+  `socialTick` with the X quota, owner screen.
+- `test/modules/CB-M07/social-publish.test.mjs` — media defaults, the three
+  publishes, `not_configured`/`no_media` without an account or media, quota,
+  failure isolation and bounded details, plus the X publish
+  (`POST /2/tweets`, 281-char rejection, error without the token), X send and
+  `sendXNow`, X retry on 429, terminal 403, and the expiring-token refresh for
+  TikTok and X.
+- `test/modules/CB-M07/token-vault.test.mjs` — vault round-trip, owner-scoped
+  revocation, admin page copy ("X posts send automatically").
+- `e2e/m07-social-oauth.spec.mjs` — all four Instagram/TikTok routes exist and
+  answer `503` while the apps are absent.
+- `e2e/m07-x-oauth.spec.mjs` — both X routes exist and answer `503` while the
+  app is absent.

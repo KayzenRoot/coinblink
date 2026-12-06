@@ -62,20 +62,14 @@ export function buildAuthorizeUrl({ clientId, redirectUri, state, challenge }) {
 /** Normalize the callback query without trusting any value. */
 export { readCallback } from "./oauth-query.mjs";
 
-/** Exchange the code. Errors never include the code, verifier or token. */
-export async function exchangeCode({
-  fetchImpl = globalThis.fetch, clientId, clientSecret, code, verifier, redirectUri,
-}) {
-  for (const [name, value] of Object.entries({ clientId, clientSecret, code, verifier, redirectUri })) {
-    if (typeof value !== "string" || value === "") throw new TypeError(name + " is required");
-  }
-  if (typeof fetchImpl !== "function") throw new TypeError("fetch is required");
-  const body = new URLSearchParams({
-    grant_type: "authorization_code",
-    code,
-    redirect_uri: redirectUri,
-    code_verifier: verifier,
-  });
+/**
+ * Posts one form to the X token endpoint and normalizes the pair. The code
+ * exchange and the refresh exchange differ only in the form fields and the
+ * error words; the Basic auth, the response checks and the frozen pair are
+ * shared. Errors never include the code, verifier or token.
+ */
+async function postTokenForm({ fetchImpl, clientId, clientSecret, fields, failed, missing }) {
+  const body = new URLSearchParams(fields);
   const response = await fetchImpl(X_TOKEN_URL, {
     method: "POST",
     headers: {
@@ -85,11 +79,11 @@ export async function exchangeCode({
     },
     body,
   });
-  if (!response.ok) throw new Error("X token exchange failed with status " + response.status);
+  if (!response.ok) throw new Error("X token " + failed + " failed with status " + response.status);
   const payload = await response.json();
   if (payload === null || typeof payload !== "object" || typeof payload.access_token !== "string"
     || payload.access_token === "") {
-    throw new Error("X token response had no access token");
+    throw new Error("X token " + missing + " had no access token");
   }
   return Object.freeze({
     accessToken: payload.access_token,
@@ -97,6 +91,25 @@ export async function exchangeCode({
     tokenType: typeof payload.token_type === "string" ? payload.token_type : "bearer",
     scope: typeof payload.scope === "string" ? payload.scope : "",
     expiresIn: Number.isFinite(payload.expires_in) ? payload.expires_in : null,
+  });
+}
+
+/** Exchange the code. Errors never include the code, verifier or token. */
+export async function exchangeCode({
+  fetchImpl = globalThis.fetch, clientId, clientSecret, code, verifier, redirectUri,
+}) {
+  for (const [name, value] of Object.entries({ clientId, clientSecret, code, verifier, redirectUri })) {
+    if (typeof value !== "string" || value === "") throw new TypeError(name + " is required");
+  }
+  if (typeof fetchImpl !== "function") throw new TypeError("fetch is required");
+  return postTokenForm({
+    fetchImpl, clientId, clientSecret, failed: "exchange", missing: "response",
+    fields: {
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: redirectUri,
+      code_verifier: verifier,
+    },
   });
 }
 
@@ -112,31 +125,9 @@ export async function refreshXToken({
     if (typeof value !== "string" || value === "") throw new TypeError(name + " is required");
   }
   if (typeof fetchImpl !== "function") throw new TypeError("fetch is required");
-  const body = new URLSearchParams({
-    grant_type: "refresh_token",
-    refresh_token: refreshToken,
-  });
-  const response = await fetchImpl(X_TOKEN_URL, {
-    method: "POST",
-    headers: {
-      "content-type": "application/x-www-form-urlencoded",
-      authorization: "Basic " + btoa(clientId + ":" + clientSecret),
-      accept: "application/json",
-    },
-    body,
-  });
-  if (!response.ok) throw new Error("X token refresh failed with status " + response.status);
-  const payload = await response.json();
-  if (payload === null || typeof payload !== "object" || typeof payload.access_token !== "string"
-    || payload.access_token === "") {
-    throw new Error("X token refresh had no access token");
-  }
-  return Object.freeze({
-    accessToken: payload.access_token,
-    refreshToken: typeof payload.refresh_token === "string" ? payload.refresh_token : "",
-    tokenType: typeof payload.token_type === "string" ? payload.token_type : "bearer",
-    scope: typeof payload.scope === "string" ? payload.scope : "",
-    expiresIn: Number.isFinite(payload.expires_in) ? payload.expires_in : null,
+  return postTokenForm({
+    fetchImpl, clientId, clientSecret, failed: "refresh", missing: "refresh",
+    fields: { grant_type: "refresh_token", refresh_token: refreshToken },
   });
 }
 

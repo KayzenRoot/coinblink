@@ -62,18 +62,20 @@ export async function tiktokVideoUrl({ db, secret, env }) {
 }
 
 /**
- * Refreshes an expiring TikTok token and seals the new pair. Returns the access
- * token to use, or null when the account has to be connected again.
+ * Refreshes an expiring token for one network and seals the new pair. The
+ * per-network part is only which credentials to read and which exchange to
+ * call; the seal-and-return flow is shared. Returns the access token to use,
+ * or null when the account has to be connected again.
  */
-export async function refreshTiktokAccess({ db, secret, env = {}, token, fetchImpl, nowMs = Date.now() }) {
-  if (typeof token?.refreshToken !== 'string' || token.refreshToken === '') return null;
-  const clientKey = await getSetting({ db, secret, env, key: 'TIKTOK_CLIENT_KEY' });
-  const clientSecret = await getSetting({ db, secret, env, key: 'TIKTOK_CLIENT_SECRET' });
-  if (typeof clientKey !== 'string' || typeof clientSecret !== 'string') return null;
+async function refreshAccess({ db, secret, env = {}, token, fetchImpl, nowMs, provider, idKey, secretKey, refresh }) {
+  if (typeof token?.refreshToken !== "string" || token.refreshToken === "") return null;
+  const clientId = await getSetting({ db, secret, env, key: idKey });
+  const clientSecret = await getSetting({ db, secret, env, key: secretKey });
+  if (typeof clientId !== "string" || typeof clientSecret !== "string") return null;
   try {
-    const next = await refreshToken({ fetchImpl, clientKey, clientSecret, refreshToken: token.refreshToken });
+    const next = await refresh({ fetchImpl, clientId, clientSecret, refreshToken: token.refreshToken });
     await updateSocialToken({
-      db, secret, provider: 'tiktok', accountId: token.accountId, token: next, nowMs,
+      db, secret, provider, accountId: token.accountId, token: next, nowMs,
     });
     return next.accessToken;
   } catch {
@@ -81,25 +83,26 @@ export async function refreshTiktokAccess({ db, secret, env = {}, token, fetchIm
   }
 }
 
+/** Refreshes an expiring TikTok token and seals the new pair. */
+export async function refreshTiktokAccess({ db, secret, env = {}, token, fetchImpl, nowMs = Date.now() }) {
+  return refreshAccess({
+    db, secret, env, token, fetchImpl, nowMs, provider: "tiktok",
+    idKey: "TIKTOK_CLIENT_KEY", secretKey: "TIKTOK_CLIENT_SECRET",
+    refresh: ({ clientId, clientSecret, refreshToken: current }) => refreshToken({
+      fetchImpl, clientKey: clientId, clientSecret, refreshToken: current,
+    }),
+  });
+}
+
 /**
  * Refreshes an expiring X token and seals the new pair. X access tokens live
- * 2 hours, so posting without this would stop working the same day. Returns
- * the access token to use, or null when the account has to be connected again.
+ * 2 hours, so posting without this would stop working the same day.
  */
 export async function refreshXAccess({ db, secret, env = {}, token, fetchImpl, nowMs = Date.now() }) {
-  if (typeof token?.refreshToken !== 'string' || token.refreshToken === '') return null;
-  const clientId = await getSetting({ db, secret, env, key: 'X_CLIENT_ID' });
-  const clientSecret = await getSetting({ db, secret, env, key: 'X_CLIENT_SECRET' });
-  if (typeof clientId !== 'string' || typeof clientSecret !== 'string') return null;
-  try {
-    const next = await refreshXToken({ fetchImpl, clientId, clientSecret, refreshToken: token.refreshToken });
-    await updateSocialToken({
-      db, secret, provider: 'x', accountId: token.accountId, token: next, nowMs,
-    });
-    return next.accessToken;
-  } catch {
-    return null;
-  }
+  return refreshAccess({
+    db, secret, env, token, fetchImpl, nowMs, provider: "x",
+    idKey: "X_CLIENT_ID", secretKey: "X_CLIENT_SECRET", refresh: refreshXToken,
+  });
 }
 
 /** Creates the media container and publishes it. Returns the media id. */
@@ -470,7 +473,7 @@ export async function sendDay({
  * network is untouched here: Instagram and TikTok stay owner-triggered.
  */
 export async function sendXNow({
-  db, secret, env = {}, nowMs = Date.now(), origin = '', fetchImpl,
+  db, secret, env = {}, nowMs = Date.now(), origin = '', fetchImpl = globalThis.fetch,
 }) {
   const raw = await getSetting({ db, secret, env, key: 'M07_X_PER_DAY' });
   const perDay = Math.min(Math.max(Number(raw) || 0, 0), MAX_PER_DAY);

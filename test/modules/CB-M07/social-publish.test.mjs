@@ -296,7 +296,9 @@ test('a rejected X post is terminal and is not retried the same day', async () =
   assert.equal(calls, 0);
 });
 
-test('an expiring TikTok token is refreshed, resealed and used for the publish', async () => {
+
+/** Runs one pass with an expired token and records every external call. */
+async function sendWithExpiringToken({ network, env, fetchImpl }) {
   const expired = Math.floor(NOW / 1000) - 60;
   const db = fakeDb({
     account: await tokenRow('old-access-token', expired),
@@ -304,63 +306,65 @@ test('an expiring TikTok token is refreshed, resealed and used for the publish',
   });
   const seen = [];
   const result = await sendDay({
-    db, secret: SECRET, nowMs: NOW,
+    db, secret: SECRET, nowMs: NOW, env,
+    quota: { instagram: 0, tiktok: 0, x: 0, [network]: 1 },
+    fetchImpl: async (url, options = {}) => {
+      seen.push({ url: String(url), headers: options.headers ?? {}, body: options.body });
+      return fetchImpl(url, options);
+    },
+  });
+  return { db, seen, row: result.find((entry) => entry.network === network) };
+}
+
+/** The refreshed pair is resealed in the vault and the fresh token is used. */
+function assertResealed(db, network) {
+  const resealed = db.writes.filter((write) => write.sql.includes('UPDATE cms_social_accounts SET access_token_ciphertext'));
+  assert.equal(resealed.length, 1);
+  assert.equal(resealed[0].args.includes('fresh-access-token'), false);
+  assert.equal(resealed[0].args.at(-2), network);
+}
+
+test('an expiring TikTok token is refreshed, resealed and used for the publish', async () => {
+  const { db, seen, row } = await sendWithExpiringToken({
+    network: 'tiktok',
     env: {
       M07_TIKTOK_VIDEO_URL: 'https://cdn.test/a.mp4',
       TIKTOK_CLIENT_KEY: 'client-key-1', TIKTOK_CLIENT_SECRET: 'client-secret',
     },
-    quota: { instagram: 0, tiktok: 1 },
-    fetchImpl: async (url, options = {}) => {
-      seen.push({ url: String(url), headers: options.headers ?? {}, body: options.body });
+    fetchImpl: async (url) => {
       if (String(url).includes('/v2/oauth/token/')) {
         return new Response(JSON.stringify({ access_token: 'fresh-access-token', refresh_token: 'fresh-refresh-token', expires_in: 86400 }), { status: 200 });
       }
       return new Response(JSON.stringify({ data: { publish_id: 'publish-1', status: 'PROCESSING_UPLOAD' }, error: { code: 'ok' } }), { status: 200 });
     },
   });
-  const tiktok = result.find((row) => row.network === 'tiktok');
-  assert.equal(tiktok.status, 'pending');
-  assert.equal(tiktok.skipped, 1);
+  assert.equal(row.status, 'pending');
+  assert.equal(row.skipped, 1);
   assert.match(seen[0].url, /oauth\/token/u);
   assert.equal(seen[0].headers.authorization, undefined);
   assert.equal(seen[1].headers.authorization, 'Bearer fresh-access-token');
-  const resealed = db.writes.filter((write) => write.sql.includes('UPDATE cms_social_accounts SET access_token_ciphertext'));
-  assert.equal(resealed.length, 1);
-  assert.equal(resealed[0].args.includes('fresh-access-token'), false);
-  assert.equal(resealed[0].args.at(-2), 'tiktok');
+  assertResealed(db, 'tiktok');
 });
 
 test('an expiring X token is refreshed, resealed and used for the post', async () => {
-  const expired = Math.floor(NOW / 1000) - 60;
-  const db = fakeDb({
-    account: await tokenRow('old-access-token', expired),
-    queue: [{ id: 'q-1', slug: 'gold-rises', caption: 'Gold rises', detail: null }],
-  });
-  const seen = [];
-  const result = await sendDay({
-    db, secret: SECRET, nowMs: NOW,
+  const { db, seen, row } = await sendWithExpiringToken({
+    network: 'x',
     env: { X_CLIENT_ID: 'client-id-1', X_CLIENT_SECRET: 'client-secret' },
-    quota: { instagram: 0, tiktok: 0, x: 1 },
-    fetchImpl: async (url, options = {}) => {
-      seen.push({ url: String(url), headers: options.headers ?? {}, body: options.body });
+    fetchImpl: async (url) => {
       if (String(url).includes('/2/oauth2/token')) {
         return new Response(JSON.stringify({ access_token: 'fresh-access-token', refresh_token: 'fresh-refresh-token', expires_in: 7200 }), { status: 200 });
       }
       return new Response(JSON.stringify({ data: { id: 'tweet-4' } }), { status: 201 });
     },
   });
-  const x = result.find((row) => row.network === 'x');
-  assert.equal(x.status, 'sent');
-  assert.equal(x.sent, 1);
+  assert.equal(row.status, 'sent');
+  assert.equal(row.sent, 1);
   assert.match(seen[0].url, /oauth2\/token/u);
   assert.match(seen[0].headers.authorization, /^Basic /u);
   const refreshBody = new URLSearchParams(seen[0].body.toString());
   assert.equal(refreshBody.get('grant_type'), 'refresh_token');
   assert.equal(seen[1].headers.authorization, 'Bearer fresh-access-token');
-  const resealed = db.writes.filter((write) => write.sql.includes('UPDATE cms_social_accounts SET access_token_ciphertext'));
-  assert.equal(resealed.length, 1);
-  assert.equal(resealed[0].args.includes('fresh-access-token'), false);
-  assert.equal(resealed[0].args.at(-2), 'x');
+  assertResealed(db, 'x');
 });
 
 test('an expired TikTok token without refresh credentials stops before any publish call', async () => {

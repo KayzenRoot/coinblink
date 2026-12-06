@@ -6,6 +6,10 @@ import { pathToFileURL } from 'node:url';
 function lastPart(name) { return name.split('/').at(-1).toLowerCase(); }
 function isSecretPath(path) {
   const name = lastPart(path);
+  // `.env.example` is the committed template (placeholders only, never real
+  // values); the repo .gitignore explicitly un-ignores it. Every other
+  // `.env.*` file stays forbidden.
+  if (name === '.env.example') return false;
   return name === '.env' || name.startsWith('.env.') ||
     name === '.dev.vars' || name.startsWith('.dev.vars.') ||
     name === 'id_rsa' || name === 'id_ed25519' ||

@@ -21,6 +21,10 @@ test('secret and GEF file paths fail closed', () => {
     '.env.production','config/secrets.yml','private/auth.p12','gef/policy.yml',
   ]);
 });
+test('.env.example template is allowed while real env files fail closed', () => {
+  const classified = classifyPaths(['.env.example', '.env', '.env.local', '.env.production']);
+  assert.deepEqual(classified.forbidden, ['.env', '.env.local', '.env.production']);
+});
 test('workflow guard permits read-only PR workflow', () => {
   assert.deepEqual(unsafeWorkflowLines(
     'on:\n  pull_request:\n    branches: [main]\npermissions:\n  contents: read\n  pull-requests: read\n'), []);

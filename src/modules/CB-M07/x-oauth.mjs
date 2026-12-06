@@ -1,7 +1,8 @@
 // CB-M07-P1-X-OAUTH-001: OAuth 2.0 authorization-code + PKCE for X.
 //
 // The callback hands the tokens to the owner-only vault (token-vault.mjs),
-// which stores only AES-GCM ciphertext. Publishing remains disabled.
+// which stores only AES-GCM ciphertext. Publishing lives in social-publish.mjs
+// and sends only through the reviewed queue.
 export const X_AUTHORIZE_URL = "https://twitter.com/i/oauth2/authorize";
 export const X_TOKEN_URL = "https://api.twitter.com/2/oauth2/token";
 export const X_ME_URL = "https://api.twitter.com/2/users/me";
@@ -92,7 +93,47 @@ export async function exchangeCode({
   }
   return Object.freeze({
     accessToken: payload.access_token,
-    refreshToken: typeof payload.refresh_token === "string" ? payload.refresh_token : null,
+    refreshToken: typeof payload.refresh_token === "string" ? payload.refresh_token : "",
+    tokenType: typeof payload.token_type === "string" ? payload.token_type : "bearer",
+    scope: typeof payload.scope === "string" ? payload.scope : "",
+    expiresIn: Number.isFinite(payload.expires_in) ? payload.expires_in : null,
+  });
+}
+
+/**
+ * Exchanges the refresh token for a new pair. X access tokens live 2 hours,
+ * so posting without this would stop working the same day. Errors never
+ * include the token.
+ */
+export async function refreshXToken({
+  fetchImpl = globalThis.fetch, clientId, clientSecret, refreshToken,
+}) {
+  for (const [name, value] of Object.entries({ clientId, clientSecret, refreshToken })) {
+    if (typeof value !== "string" || value === "") throw new TypeError(name + " is required");
+  }
+  if (typeof fetchImpl !== "function") throw new TypeError("fetch is required");
+  const body = new URLSearchParams({
+    grant_type: "refresh_token",
+    refresh_token: refreshToken,
+  });
+  const response = await fetchImpl(X_TOKEN_URL, {
+    method: "POST",
+    headers: {
+      "content-type": "application/x-www-form-urlencoded",
+      authorization: "Basic " + btoa(clientId + ":" + clientSecret),
+      accept: "application/json",
+    },
+    body,
+  });
+  if (!response.ok) throw new Error("X token refresh failed with status " + response.status);
+  const payload = await response.json();
+  if (payload === null || typeof payload !== "object" || typeof payload.access_token !== "string"
+    || payload.access_token === "") {
+    throw new Error("X token refresh had no access token");
+  }
+  return Object.freeze({
+    accessToken: payload.access_token,
+    refreshToken: typeof payload.refresh_token === "string" ? payload.refresh_token : "",
     tokenType: typeof payload.token_type === "string" ? payload.token_type : "bearer",
     scope: typeof payload.scope === "string" ? payload.scope : "",
     expiresIn: Number.isFinite(payload.expires_in) ? payload.expires_in : null,

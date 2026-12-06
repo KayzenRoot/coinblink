@@ -121,7 +121,8 @@ test('the plan offers an owner-triggered send and shows the recorded detail', as
   assert.match(body, /action="\/admin\/social\/send"/u);
   assert.match(body, /Send today plan/u);
   assert.match(body, /instagram:error:500:gold-rises/u);
-  assert.match(body, /nothing is posted until you send/u);
+  assert.match(body, /Instagram and TikTok posts wait until you send/u);
+  assert.match(body, /X posts send automatically/u);
 });
 
 test('instagram and tiktok accounts are storable, meta is not', async () => {

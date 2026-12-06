@@ -44,6 +44,8 @@ export const SETTINGS = Object.freeze([
     pattern: /^(?:[0-9]|1[0-9]|20)$/u, hint: '0' },
   { key: 'M07_TIKTOK_PER_DAY', label: 'TikTok posts per day', group: 'Social', secret: false, // gitleaks:allow
     pattern: /^(?:[0-9]|1[0-9]|20)$/u, hint: '0' },
+  { key: 'M07_X_PER_DAY', label: 'X posts per day', group: 'Social', secret: false,
+    pattern: /^(?:[0-9]|1[0-9]|20)$/u, hint: '0' },
   { key: 'X_CLIENT_ID', label: 'X client ID', group: 'Social', secret: false,
     pattern: /^[A-Za-z0-9_-]{8,200}$/u, hint: 'OAuth 2.0 client ID' },
   { key: 'X_CLIENT_SECRET', label: 'X client secret', group: 'Social', secret: true,

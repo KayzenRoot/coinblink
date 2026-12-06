@@ -268,6 +268,7 @@ async function productionAdmin(request, env) {
     return dailyQuota({
       M07_IG_PER_DAY: await read('M07_IG_PER_DAY'),
       M07_TIKTOK_PER_DAY: await read('M07_TIKTOK_PER_DAY'),
+      M07_X_PER_DAY: await read('M07_X_PER_DAY'),
     });
   }
 
@@ -710,10 +711,10 @@ async function productionAdmin(request, env) {
     const message = plan.length === 0
       ? 'Nothing to plan: set the daily quotas in Settings or publish more articles.'
       : (dryRun ? 'Would plan ' : 'Planned ') + plan.length + ' post(s).';
-    return page('Social accounts', socialPage({
+    return socialPage({
       accounts: await listSocialAccounts(config.db), csrf: csrfFromRequest(request),
       message, quota, plan: await listQueue({ db: config.db }),
-    }));
+    });
   }
   if (method === 'POST' && path === '/admin/social/send') {
     const auth = await authorizeForm(request, config, now);
@@ -726,10 +727,10 @@ async function productionAdmin(request, env) {
     const message = results.map((row) => row.network + ': ' + row.status
       + (row.sent > 0 ? ' · ' + row.sent + ' sent' : '')
       + (row.failed > 0 ? ' · ' + row.failed + ' failed' : '')).join(' · ');
-    return page('Social accounts', socialPage({
+    return socialPage({
       accounts: await listSocialAccounts(config.db), csrf: csrfFromRequest(request),
       message, quota, plan: await listQueue({ db: config.db }),
-    }));
+    });
   }
   if (method === 'POST' && path === '/admin/social/manual') {
     const auth = await authorizeForm(request, config, now);
@@ -745,9 +746,10 @@ async function productionAdmin(request, env) {
     const reason = result.reason === 'token' ? 'The token looks too short or too long.'
       : result.reason === 'username' ? 'The handle must be 2-40 letters, digits, dot, dash or underscore.'
         : 'Choose Instagram or TikTok.';
-    return page('Social accounts', socialPage({
+    return socialPage({
       accounts: await listSocialAccounts(config.db), csrf: csrfFromRequest(request), message: reason,
-    }), 400);
+      status: 400,
+    });
   }
   if (method === 'POST' && path === '/admin/social/revoke') {
     const auth = await authorizeForm(request, config, now);

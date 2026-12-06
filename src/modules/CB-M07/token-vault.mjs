@@ -261,7 +261,7 @@ function csrfField(csrf) {
   return '<input type="hidden" name="csrf" value="' + escapeHtml(csrf) + '">';
 }
 
-export function socialPage({ accounts, csrf, message = '', quota = null, plan = [] }) {
+export function socialPage({ accounts, csrf, message = '', quota = null, plan = [], status = 200 }) {
   const items = accounts.map((account) => '<li><strong>@' + escapeHtml(account.username) + '</strong>'
     + ' <span class="admin__note">· ' + escapeHtml(account.provider) + ' · '
     + escapeHtml(account.scopes || 'no scopes reported') + '</span>'
@@ -310,5 +310,5 @@ export function socialPage({ accounts, csrf, message = '', quota = null, plan = 
           + '<input type="hidden" name="network" value="' + escapeHtml(row.network) + '">'
           + '<input type="hidden" name="slug" value="' + escapeHtml(row.slug) + '">'
           + '<button type="submit">Remove from plan</button></form></li>').join('') + '</ul>'))
-    + '<form method="post" action="/admin/logout">' + csrfField(csrf) + '<button type="submit">Sign out</button></form>');
+    + '<form method="post" action="/admin/logout">' + csrfField(csrf) + '<button type="submit">Sign out</button></form>', status);
 }

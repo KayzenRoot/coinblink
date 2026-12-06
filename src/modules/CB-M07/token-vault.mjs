@@ -230,6 +230,7 @@ export async function readSocialToken({ db, secret, provider }) {
     row = await db.prepare(
       'SELECT account_id AS accountId,username,access_token_ciphertext AS accessCiphertext,'
       + 'access_token_iv AS accessIv,refresh_token_ciphertext AS refreshCiphertext,'
+      + 'access_token_iv AS accessIv,refresh_token_ciphertext AS refreshCiphertext,'
       + 'refresh_token_iv AS refreshIv,expires_at AS expiresAt FROM cms_social_accounts '
       + "WHERE provider=? AND owner_id=1 AND account_id NOT LIKE 'manual:%' ORDER BY updated_at DESC LIMIT 1",
     ).bind(provider).first();
@@ -287,10 +288,12 @@ export function socialPage({ accounts, csrf, message = '', quota = null, plan = 
     + '<label>Access token<input name="token" type="password" required autocomplete="off"></label>'
     + '<button type="submit">Store token</button></form>'
     + '<p class="admin__note">Tokens are encrypted with AES-GCM at rest. Connecting an account stores '
-    + 'the token only; nothing is posted until you send the reviewed plan.</p>'
+    + 'the token only; Instagram and TikTok posts wait until you send the reviewed plan, '
+    + 'and X posts send automatically when planned.</p>'
     + (quota === null ? '' : '<h2>Daily plan</h2>'
       + '<p class="admin__note">Instagram ' + Number(quota.instagram) + '/day · TikTok ' + Number(quota.tiktok) + '/day. '
       + 'Set the quotas in Settings, group Social.</p>'
+      + '<p class="admin__note">X posts send automatically when planned, up to the daily quota in Settings.</p>'
       + '<form method="post" action="/admin/social/plan" class="admin__draft-form">' + csrfField(csrf)
       + '<input type="hidden" name="mode" value="dry">'
       + '<button type="submit">Preview today plan</button></form>'

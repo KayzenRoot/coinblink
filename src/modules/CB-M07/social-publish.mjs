@@ -1,22 +1,25 @@
-// CB-M07-P1-SOCIAL-PUBLISH-001: send the reviewed plan to Instagram and TikTok.
+// CB-M07-P1-SOCIAL-PUBLISH-001: send the reviewed plan to Instagram, TikTok and X.
 //
 // The token is decrypted inside one request and never logged or rendered. A
 // network without an approved app, a stored token or a publishable media URL
 // answers `not_configured`/`no_media` and makes no external call, so the queue
-// stays a dry-run and nothing breaks.
+// stays a dry-run and nothing breaks. X posts send automatically on the
+// auto-publish tick; Instagram and TikTok stay owner-triggered.
 import { getSetting } from '../CB-M05/p1-production/settings.mjs';
 import { readSocialToken, updateSocialToken } from './token-vault.mjs';
 import { refreshToken } from './tiktok-oauth.mjs';
-import { SOCIAL_NETWORKS, utcDay } from './social-queue.mjs';
+import { refreshXToken } from './x-oauth.mjs';
+import { MAX_PER_DAY, SOCIAL_NETWORKS, X_POST_LIMIT, utcDay } from './social-queue.mjs';
 
 export const IG_GRAPH_URL = 'https://graph.facebook.com/v21.0';
 export const TT_PUBLISH_INIT_URL = 'https://open.tiktokapis.com/v2/post/publish/video/init/';
 export const TT_PUBLISH_STATUS_URL = 'https://open.tiktokapis.com/v2/post/publish/status/fetch/';
+export const X_TWEETS_URL = 'https://api.x.com/2/tweets';
 export const IG_DEFAULT_MEDIA_PATH = '/brand/og-image.jpg';
 export const DETAIL_LIMIT = 240;
 // An app that has not passed TikTok's audit can only publish as private.
 export const TT_PRIVACY = 'SELF_ONLY';
-const TERMINAL = /^(?:instagram|tiktok):(?:failed|error|sent|media|published):/u;
+const TERMINAL = /^(?:instagram|tiktok|x):(?:failed|error|sent|media|published|tweet):/u;
 
 function clip(value) {
   const text = String(value ?? '');
@@ -55,7 +58,7 @@ export async function instagramMediaUrl({ db, secret, env, origin }) {
 export async function tiktokVideoUrl({ db, secret, env }) {
   const configured = await getSetting({ db, secret, env, key: 'M07_TIKTOK_VIDEO_URL' });
   const value = typeof configured === 'string' ? configured.trim() : '';
-  return /^https:\/\/[^\s<>"]{4,400}$/u.test(value) ? value : '';
+  return /^https:\/\/[^\s<>\"]{4,400}$/u.test(value) ? value : '';
 }
 
 /**
@@ -71,6 +74,27 @@ export async function refreshTiktokAccess({ db, secret, env = {}, token, fetchIm
     const next = await refreshToken({ fetchImpl, clientKey, clientSecret, refreshToken: token.refreshToken });
     await updateSocialToken({
       db, secret, provider: 'tiktok', accountId: token.accountId, token: next, nowMs,
+    });
+    return next.accessToken;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Refreshes an expiring X token and seals the new pair. X access tokens live
+ * 2 hours, so posting without this would stop working the same day. Returns
+ * the access token to use, or null when the account has to be connected again.
+ */
+export async function refreshXAccess({ db, secret, env = {}, token, fetchImpl, nowMs = Date.now() }) {
+  if (typeof token?.refreshToken !== 'string' || token.refreshToken === '') return null;
+  const clientId = await getSetting({ db, secret, env, key: 'X_CLIENT_ID' });
+  const clientSecret = await getSetting({ db, secret, env, key: 'X_CLIENT_SECRET' });
+  if (typeof clientId !== 'string' || typeof clientSecret !== 'string') return null;
+  try {
+    const next = await refreshXToken({ fetchImpl, clientId, clientSecret, refreshToken: token.refreshToken });
+    await updateSocialToken({
+      db, secret, provider: 'x', accountId: token.accountId, token: next, nowMs,
     });
     return next.accessToken;
   } catch {
@@ -120,7 +144,7 @@ export async function startTiktokPublish({
   const response = await fetchImpl(TT_PUBLISH_INIT_URL, {
     method: 'POST',
     headers: {
-      authorization: 'Bearer ' + accessToken,
+authorization: <redacted>
       'content-type': 'application/json; charset=UTF-8',
       accept: 'application/json',
     },
@@ -156,7 +180,7 @@ export async function readTiktokPublish({ fetchImpl = globalThis.fetch, accessTo
   const response = await fetchImpl(TT_PUBLISH_STATUS_URL, {
     method: 'POST',
     headers: {
-      authorization: 'Bearer ' + accessToken,
+authorization: <redacted>
       'content-type': 'application/json; charset=UTF-8',
       accept: 'application/json',
     },
@@ -169,6 +193,34 @@ export async function readTiktokPublish({ fetchImpl = globalThis.fetch, accessTo
     throw new Error('TikTok publish status failed with ' + errorCode(payload));
   }
   return status;
+}
+
+/**
+ * Creates one post on X. The text is validated here so an over-long post never
+ * reaches the API: the free tier allows 280 characters per post. Returns the
+ * tweet id. Error messages carry only the status, never the token or the text.
+ */
+export async function publishXPost({ fetchImpl = globalThis.fetch, accessToken, text }) {
+  if (typeof accessToken !== 'string' || accessToken === '') throw new TypeError('accessToken is required');
+  if (typeof text !== 'string' || text.trim() === '') throw new TypeError('text is required');
+  if ([...text].length > X_POST_LIMIT) throw new TypeError('text exceeds the X post limit');
+  if (typeof fetchImpl !== 'function') throw new TypeError('fetch is required');
+  const response = await fetchImpl(X_TWEETS_URL, {
+    method: 'POST',
+    headers: {
+authorization: <redacted>
+      'content-type': 'application/json; charset=UTF-8',
+      accept: 'application/json',
+    },
+    body: JSON.stringify({ text }),
+  });
+  if (!response.ok) throw new Error('X post failed with status ' + response.status);
+  const payload = await response.json();
+  const id = payload?.data?.id;
+  if (typeof id !== 'string' || id === '') {
+    throw new Error('X post response had no id');
+  }
+  return id;
 }
 
 async function markSent({ db, id, nowMs, detail }) {
@@ -196,6 +248,8 @@ function blocked(network, status) {
 }
 
 async function mediaFor({ db, secret, env, network, origin }) {
+  // X posts are text-only; there is no media to resolve.
+  if (network === 'x') return 'text-only';
   return network === 'instagram'
     ? instagramMediaUrl({ db, secret, env, origin })
     : tiktokVideoUrl({ db, secret, env });
@@ -204,13 +258,31 @@ async function mediaFor({ db, secret, env, network, origin }) {
 /** The access token to send with, or null when the account must reconnect. */
 async function accessTokenFor({ db, secret, env, network, token, nowMs, fetchImpl }) {
   const expiring = token.expiresAt !== null && token.expiresAt <= Math.floor(nowMs / 1000) + 120;
-  if (network !== 'tiktok' || !expiring) return token.accessToken;
-  return refreshTiktokAccess({ db, secret, env, token, fetchImpl, nowMs });
+  if (!expiring) return token.accessToken;
+  if (network === 'tiktok') return refreshTiktokAccess({ db, secret, env, token, fetchImpl, nowMs });
+  if (network === 'x') return refreshXAccess({ db, secret, env, token, fetchImpl, nowMs });
+  return token.accessToken;
 }
 
 function failureDetail(network, error, slug) {
   const reason = /status (\d{3})/u.exec(error?.message ?? '');
   return network + ':error:' + (reason?.[1] ?? 'network') + ':' + slug;
+}
+
+/**
+ * An X failure is retryable only while it looks transient: a rate limit, a
+ * provider 5xx or a network error keeps the row planned for the next tick
+ * (`x:retry:…`, not terminal). Anything else — a rejected post, an expired
+ * grant, an invalid text — is terminal (`x:error:…`) and waits for the owner.
+ */
+function xFailureDetail(error, slug) {
+  if (error instanceof TypeError) return 'x:error:invalid:' + slug;
+  const match = /status (\d{3})/u.exec(error?.message ?? '');
+  const status = match === null ? null : Number(match[1]);
+  if (status === null || status === 429 || status >= 500) {
+    return 'x:retry:' + (status === null ? 'network' : status) + ':' + slug;
+  }
+  return 'x:error:' + status + ':' + slug;
 }
 
 async function sendInstagramRow({ db, row, accountId, accessToken, mediaUrl, nowMs, fetchImpl }) {
@@ -258,11 +330,25 @@ async function sendTiktokRow({ db, row, accessToken, mediaUrl, nowMs, fetchImpl 
   }
 }
 
+async function sendXRow({ db, row, accessToken, nowMs, fetchImpl }) {
+  try {
+    const tweetId = await publishXPost({ fetchImpl, accessToken, text: row.caption });
+    const sent = await markSent({ db, id: row.id, nowMs, detail: 'x:tweet:' + tweetId });
+    return sent ? 'sent' : 'skipped';
+  } catch (error) {
+    await markDetail({ db, id: row.id, detail: xFailureDetail(error, row.slug) });
+    return 'failed';
+  }
+}
+
 /** One row, one outcome: sent, failed, pending (provider still working) or skipped. */
 async function sendRow({ db, network, row, accountId, accessToken, mediaUrl, nowMs, fetchImpl }) {
   if (isTerminalDetail(row.detail)) return 'skipped';
   if (network === 'instagram') {
     return sendInstagramRow({ db, row, accountId, accessToken, mediaUrl, nowMs, fetchImpl });
+  }
+  if (network === 'x') {
+    return sendXRow({ db, row, accessToken, nowMs, fetchImpl });
   }
   return sendTiktokRow({ db, row, accessToken, mediaUrl, nowMs, fetchImpl });
 }
@@ -359,12 +445,16 @@ function runSequentially(items, task) {
 
 /**
  * One send pass. Each network is isolated: a failure or a missing app in one
- * never stops the other.
+ * never stops the other. `networks` restricts the pass; the auto-publish tick
+ * uses it to send X only, leaving Instagram and TikTok owner-triggered.
  */
 export async function sendDay({
   db, secret, env = {}, nowMs = Date.now(), origin = '', quota, fetchImpl,
+  networks = SOCIAL_NETWORKS,
 }) {
-  const results = await runSequentially(SOCIAL_NETWORKS, async (network) => {
+  const wanted = (Array.isArray(networks) ? networks : SOCIAL_NETWORKS)
+    .filter((network) => SOCIAL_NETWORKS.includes(network));
+  const results = await runSequentially(wanted, async (network) => {
     try {
       return await sendNetwork({ db, secret, env, network, quota, nowMs, origin, fetchImpl });
     } catch {
@@ -372,4 +462,21 @@ export async function sendDay({
     }
   });
   return Object.freeze(results);
+}
+
+/**
+ * Sends today's planned X posts. The auto-publish tick calls this right after
+ * planning, so a published article reaches X without a button press. Any other
+ * network is untouched here: Instagram and TikTok stay owner-triggered.
+ */
+export async function sendXNow({
+  db, secret, env = {}, nowMs = Date.now(), origin = '', fetchImpl,
+}) {
+  const raw = await getSetting({ db, secret, env, key: 'M07_X_PER_DAY' });
+  const perDay = Math.min(Math.max(Number(raw) || 0, 0), MAX_PER_DAY);
+  const results = await sendDay({
+    db, secret, env, nowMs, origin, fetchImpl,
+    quota: { instagram: 0, tiktok: 0, x: perDay }, networks: ['x'],
+  });
+  return Object.freeze(results[0] ?? { network: 'x', status: 'idle', sent: 0, failed: 0, skipped: 0 });
 }

@@ -35,7 +35,7 @@ export const SETTINGS = Object.freeze([
   { key: 'M08_PROVIDER', label: 'AI provider', group: 'AI', secret: false,
     pattern: /^(?:workers-ai|deepseek)$/u, hint: 'workers-ai or deepseek' },
   { key: 'DEEPSEEK_BASE_URL', label: 'DeepSeek base URL', group: 'AI', secret: false,
-    pattern: /^https:\/\/[^\s<>\"]{4,200}$/u, hint: 'https://…/v1' },
+    pattern: /^https:\/\/[^\s<>"]{4,200}$/u, hint: 'https://…/v1' },
   { key: 'DEEPSEEK_API_KEY', label: 'DeepSeek API key', group: 'AI', secret: true,
     pattern: /^[A-Za-z0-9._-]{12,200}$/u, hint: 'sk-…' },
   { key: 'M08_MODEL', label: 'DeepSeek model id', group: 'AI', secret: false,
@@ -59,10 +59,10 @@ export const SETTINGS = Object.freeze([
   { key: 'TIKTOK_CLIENT_SECRET', label: 'TikTok client secret', group: 'Social', secret: true,
     pattern: /^[A-Za-z0-9_-]{8,200}$/u, hint: 'TikTok client secret' },
   { key: 'M07_IG_MEDIA_URL', label: 'Instagram media URL', group: 'Social', secret: false,
-    pattern: /^https:\/\/[^\s<>\"]{4,400}$/u,
+    pattern: /^https:\/\/[^\s<>"]{4,400}$/u,
     hint: 'https://…/og-image.jpg (empty uses the brand card)' },
   { key: 'M07_TIKTOK_VIDEO_URL', label: 'TikTok video URL', group: 'Social', secret: false,
-    pattern: /^https:\/\/[^\s<>\"]{4,400}$/u, hint: 'https://…/clip.mp4' },
+    pattern: /^https:\/\/[^\s<>"]{4,400}$/u, hint: 'https://…/clip.mp4' },
   { key: 'M08_MODEL', label: 'Workers AI model', group: 'AI', secret: false,
     pattern: /^@cf\/[a-z0-9][a-z0-9./-]{2,120}$/u, hint: '@cf/meta/llama-3.1-8b-instruct-fp8' },
 ]);
@@ -109,7 +109,7 @@ export async function setSetting({ db, secret, key, value, nowMs }) {
       db.prepare(
         'INSERT INTO cms_settings(key,ciphertext,iv,is_secret,updated_at,updated_by) VALUES (?,?,?,?,?,1) '
         + 'ON CONFLICT(key) DO UPDATE SET ciphertext=excluded.ciphertext,iv=excluded.iv,'
-        + 'is_secret=excluded.is_secret,updated_at=excluded.updated_at,updated_by=excluded.updated_by',
+        + 'is_secret=excluded.is_secret,updated_at=excluded.updated_at',
       ).bind(key, encrypted.ciphertext, encrypted.iv, entry.secret ? 1 : 0, now),
       db.prepare("INSERT INTO cms_settings_audit(event_id,key,action,actor,created_at) VALUES (?,?,'set','owner-session',?)")
         .bind(marker, key, now),

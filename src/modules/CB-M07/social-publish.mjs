@@ -58,7 +58,7 @@ export async function instagramMediaUrl({ db, secret, env, origin }) {
 export async function tiktokVideoUrl({ db, secret, env }) {
   const configured = await getSetting({ db, secret, env, key: 'M07_TIKTOK_VIDEO_URL' });
   const value = typeof configured === 'string' ? configured.trim() : '';
-  return /^https:\/\/[^\s<>\"]{4,400}$/u.test(value) ? value : '';
+  return /^https:\/\/[^\s<>"]{4,400}$/u.test(value) ? value : '';
 }
 
 /**

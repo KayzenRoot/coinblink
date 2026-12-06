@@ -35,7 +35,7 @@ export const SETTINGS = Object.freeze([
   { key: 'M08_PROVIDER', label: 'AI provider', group: 'AI', secret: false,
     pattern: /^(?:workers-ai|deepseek)$/u, hint: 'workers-ai or deepseek' },
   { key: 'DEEPSEEK_BASE_URL', label: 'DeepSeek base URL', group: 'AI', secret: false,
-    pattern: /^https:\/\/[^\s<>"]{4,200}$/u, hint: 'https://…/v1' },
+    pattern: /^https:\/\/[^\s<>\"]{4,200}$/u, hint: 'https://…/v1' },
   { key: 'DEEPSEEK_API_KEY', label: 'DeepSeek API key', group: 'AI', secret: true,
     pattern: /^[A-Za-z0-9._-]{12,200}$/u, hint: 'sk-…' },
   { key: 'M08_MODEL', label: 'DeepSeek model id', group: 'AI', secret: false,
@@ -43,6 +43,8 @@ export const SETTINGS = Object.freeze([
   { key: 'M07_IG_PER_DAY', label: 'Instagram posts per day', group: 'Social', secret: false,
     pattern: /^(?:[0-9]|1[0-9]|20)$/u, hint: '0' },
   { key: 'M07_TIKTOK_PER_DAY', label: 'TikTok posts per day', group: 'Social', secret: false, // gitleaks:allow
+    pattern: /^(?:[0-9]|1[0-9]|20)$/u, hint: '0' },
+  { key: 'M07_X_PER_DAY', label: 'X posts per day', group: 'Social', secret: false,
     pattern: /^(?:[0-9]|1[0-9]|20)$/u, hint: '0' },
   { key: 'X_CLIENT_ID', label: 'X client ID', group: 'Social', secret: false,
     pattern: /^[A-Za-z0-9_-]{8,200}$/u, hint: 'OAuth 2.0 client ID' },
@@ -57,10 +59,10 @@ export const SETTINGS = Object.freeze([
   { key: 'TIKTOK_CLIENT_SECRET', label: 'TikTok client secret', group: 'Social', secret: true,
     pattern: /^[A-Za-z0-9_-]{8,200}$/u, hint: 'TikTok client secret' },
   { key: 'M07_IG_MEDIA_URL', label: 'Instagram media URL', group: 'Social', secret: false,
-    pattern: /^https:\/\/[^\s<>"]{4,400}$/u,
+    pattern: /^https:\/\/[^\s<>\"]{4,400}$/u,
     hint: 'https://…/og-image.jpg (empty uses the brand card)' },
   { key: 'M07_TIKTOK_VIDEO_URL', label: 'TikTok video URL', group: 'Social', secret: false,
-    pattern: /^https:\/\/[^\s<>"]{4,400}$/u, hint: 'https://…/clip.mp4' },
+    pattern: /^https:\/\/[^\s<>\"]{4,400}$/u, hint: 'https://…/clip.mp4' },
   { key: 'M08_MODEL', label: 'Workers AI model', group: 'AI', secret: false,
     pattern: /^@cf\/[a-z0-9][a-z0-9./-]{2,120}$/u, hint: '@cf/meta/llama-3.1-8b-instruct-fp8' },
 ]);
@@ -107,7 +109,7 @@ export async function setSetting({ db, secret, key, value, nowMs }) {
       db.prepare(
         'INSERT INTO cms_settings(key,ciphertext,iv,is_secret,updated_at,updated_by) VALUES (?,?,?,?,?,1) '
         + 'ON CONFLICT(key) DO UPDATE SET ciphertext=excluded.ciphertext,iv=excluded.iv,'
-        + 'is_secret=excluded.is_secret,updated_at=excluded.updated_at',
+        + 'is_secret=excluded.is_secret,updated_at=excluded.updated_at,updated_by=excluded.updated_by',
       ).bind(key, encrypted.ciphertext, encrypted.iv, entry.secret ? 1 : 0, now),
       db.prepare("INSERT INTO cms_settings_audit(event_id,key,action,actor,created_at) VALUES (?,?,'set','owner-session',?)")
         .bind(marker, key, now),

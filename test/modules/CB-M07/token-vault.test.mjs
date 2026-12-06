@@ -179,3 +179,24 @@ test('the admin route exposes the owner-triggered send', () => {
   // Publishing is owner-triggered only; nothing schedules or auto-publishes.
   assert.doesNotMatch(route, /schedule/iu);
 });
+
+test('the social page renders the plan result as HTML, never a Response object', async () => {
+  const response = socialPage({
+    accounts: [], csrf: 'c'.repeat(64), quota: { instagram: 0, tiktok: 0, x: 3 },
+    message: 'Planned 1 post(s).',
+    plan: [{
+      network: 'x', slug: 'ripple-ceo', status: 'planned', detail: '',
+      caption: 'Ripple news. Read the full story: https://cb.example/en/article/ripple-ceo',
+    }],
+  });
+  assert.equal(response.status, 200);
+  const body = await response.text();
+  assert.match(body, /Planned 1 post\(s\)\./u);
+  assert.match(body, /ripple-ceo/u);
+  assert.doesNotMatch(body, /\[object Response\]/u);
+  const route = readFileSync('src/pages/admin/[...route].js', 'utf8');
+  assert.doesNotMatch(route, /page\('Social accounts', socialPage\(/u);
+  const error = socialPage({ accounts: [], csrf: 'c'.repeat(64), message: 'Bad token.', status: 400 });
+  assert.equal(error.status, 400);
+  assert.doesNotMatch(await error.text(), /\[object Response\]/u);
+});

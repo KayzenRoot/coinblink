@@ -161,3 +161,22 @@ test('the owner can take a planned post out of the day', async () => {
   assert.match(page, /Remove from plan/u);
   assert.match(page, /action="\/admin\/social\/queue\/dismiss"/u);
 });
+
+test('the admin quota passes the X daily quota through to the planner', async () => {
+  const route = readFileSync('src/pages/admin/[...route].js', 'utf8');
+  assert.match(route, /M07_X_PER_DAY: await read\('M07_X_PER_DAY'\)/u);
+  const database = db({ articles: ARTICLES });
+  const plan = await planDay({
+    db: database, nowMs: Date.UTC(2026, 10, 2, 12),
+    quota: dailyQuota({ M07_IG_PER_DAY: '0', M07_TIKTOK_PER_DAY: '0', M07_X_PER_DAY: '1' }),
+    origin: 'https://cb.example',
+  });
+  assert.equal(plan.length, 1);
+  assert.equal(plan[0].network, 'x');
+  const empty = await planDay({
+    db: db({ articles: ARTICLES }), nowMs: Date.UTC(2026, 10, 2, 12),
+    quota: dailyQuota({ M07_IG_PER_DAY: '0', M07_TIKTOK_PER_DAY: '0' }),
+    origin: 'https://cb.example',
+  });
+  assert.equal(empty.length, 0);
+});

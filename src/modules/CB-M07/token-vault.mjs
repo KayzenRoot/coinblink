@@ -230,7 +230,6 @@ export async function readSocialToken({ db, secret, provider }) {
     row = await db.prepare(
       'SELECT account_id AS accountId,username,access_token_ciphertext AS accessCiphertext,'
       + 'access_token_iv AS accessIv,refresh_token_ciphertext AS refreshCiphertext,'
-      + 'access_token_iv AS accessIv,refresh_token_ciphertext AS refreshCiphertext,'
       + 'refresh_token_iv AS refreshIv,expires_at AS expiresAt FROM cms_social_accounts '
       + "WHERE provider=? AND owner_id=1 AND account_id NOT LIKE 'manual:%' ORDER BY updated_at DESC LIMIT 1",
     ).bind(provider).first();

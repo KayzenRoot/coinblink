@@ -49,7 +49,7 @@ test('the account row stores only ciphertext and the public profile', async () =
   const result = await storeSocialAccount({
     db, secret: SECRET, provider: 'x',
     account: { id: '42', username: 'coinblink', name: 'CoinBlink' },
-    token: { accessToken: 'access-secret', refreshToken: 'refresh-secret', scope: 'tweet.read', expiresIn: 7200 },
+    token: { accessToken: 'access-secret', refreshToken: 'refresh-secret', expiresIn: 7200 },
     nowMs: NOW,
   });
   assert.equal(result.status, 'stored');
@@ -121,7 +121,8 @@ test('the plan offers an owner-triggered send and shows the recorded detail', as
   assert.match(body, /action="\/admin\/social\/send"/u);
   assert.match(body, /Send today plan/u);
   assert.match(body, /instagram:error:500:gold-rises/u);
-  assert.match(body, /nothing is posted until you send/u);
+  assert.match(body, /Instagram and TikTok posts wait until you send/u);
+  assert.match(body, /X posts send automatically/u);
 });
 
 test('instagram and tiktok accounts are storable, meta is not', async () => {
@@ -130,7 +131,8 @@ test('instagram and tiktok accounts are storable, meta is not', async () => {
     const result = await storeSocialAccount({
       db, secret: SECRET, provider,
       account: { id: '1784', username: 'coinblink', name: 'CoinBlink' },
-      token: { accessToken: 'token-' + provider, scope: 's', expiresIn: 7200 }, nowMs: NOW,
+      token: { accessToken: 'token-' + provider, refreshToken: 'refresh-' + provider, expiresIn: 3600 },
+      nowMs: NOW,
     });
     assert.equal(result.status, 'stored', provider);
     assert.equal(db.calls.at(-1).args.includes('token-' + provider), false);

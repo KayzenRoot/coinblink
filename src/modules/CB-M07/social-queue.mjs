@@ -8,9 +8,13 @@
 import { headlineCategory } from '../CB-M01/home-signals.mjs';
 import { getSetting } from '../CB-M05/p1-production/settings.mjs';
 
-export const SOCIAL_NETWORKS = Object.freeze(['instagram', 'tiktok']);
+export const SOCIAL_NETWORKS = Object.freeze(['instagram', 'tiktok', 'x']);
 export const MAX_PER_DAY = 20;
 export const CAPTION_LIMIT = 220;
+// The X free tier allows 280 characters per post; the post text is counted in
+// code points so an astral character can never push it over the limit.
+export const X_POST_LIMIT = 280;
+export const X_CTA = 'Read the full story:';
 
 export function dailyQuota(values) {
   const read = (key) => {
@@ -18,7 +22,7 @@ export function dailyQuota(values) {
     if (!Number.isFinite(value) || value < 0) return 0;
     return Math.min(Math.floor(value), MAX_PER_DAY);
   };
-  return Object.freeze({ instagram: read('M07_IG_PER_DAY'), tiktok: read('M07_TIKTOK_PER_DAY') });
+  return Object.freeze({ instagram: read('M07_IG_PER_DAY'), tiktok: read('M07_TIKTOK_PER_DAY'), x: read('M07_X_PER_DAY') });
 }
 
 /**
@@ -58,14 +62,30 @@ export function buildCaption({ summary, title, href }) {
 }
 
 /**
+ * A post for X: our own summary plus the call to read the full story on the
+ * site, always ending with the article link and never over 280 characters.
+ */
+export function buildXPost({ summary, title, href }) {
+  const link = String(href ?? '');
+  const text = String(summary ?? '').trim() === '' ? String(title ?? '').trim() : String(summary).trim();
+  const tail = '\n' + X_CTA + ' ' + link;
+  const room = X_POST_LIMIT - [...tail].length;
+  if (room < 40) return tail.slice(0, X_POST_LIMIT);
+  const chars = [...text];
+  if (chars.length <= room) return text + tail;
+  const cut = chars.slice(0, room - 1).join('').replace(/\s+\S*$/u, '');
+  return cut + '…' + tail;
+}
+
+/**
  * Builds the plan for the day. `dryRun` returns the plan without writing.
- * @param {{db: any, nowMs?: number, quota?: {instagram: number, tiktok: number},
+ * @param {{db: any, nowMs?: number, quota?: {instagram: number, tiktok: number, x: number},
  *   origin?: string, dryRun?: boolean}} options
  */
 export async function planDay({
   db, nowMs = Date.now(), quota, origin = '', dryRun = false, trending = {},
 }) {
-  const limits = quota ?? Object.freeze({ instagram: 0, tiktok: 0 });
+  const limits = quota ?? Object.freeze({ instagram: 0, tiktok: 0, x: 0 });
   const day = utcDay(nowMs);
   const base = String(origin ?? '').replace(/\/$/u, '');
   const trendingCounts = trending ?? {};
@@ -99,7 +119,9 @@ export async function planDay({
         articleId: article.id,
         locale: article.locale,
         slug: article.slug,
-        caption: buildCaption({ summary: article.summary, title: article.title, href }),
+        caption: network === 'x'
+          ? buildXPost({ summary: article.summary, title: article.title, href })
+          : buildCaption({ summary: article.summary, title: article.title, href }),
         day,
       });
       if (!dryRun) {
@@ -145,8 +167,9 @@ export async function socialTick({
   const quota = dailyQuota({
     M07_IG_PER_DAY: await read('M07_IG_PER_DAY'),
     M07_TIKTOK_PER_DAY: await read('M07_TIKTOK_PER_DAY'),
+    M07_X_PER_DAY: await read('M07_X_PER_DAY'),
   });
-  if (quota.instagram === 0 && quota.tiktok === 0) return Object.freeze({ status: 'no_quota' });
+  if (quota.instagram === 0 && quota.tiktok === 0 && quota.x === 0) return Object.freeze({ status: 'no_quota' });
   const trending = trendingCounts(Array.isArray(items) ? items : []);
   const plan = await planDay({ db, nowMs, quota, origin, dryRun, trending });
   return Object.freeze({ status: dryRun ? 'dry_run' : 'planned', planned: plan.length, plan });
